@@ -4,66 +4,25 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"time"
 )
 
 type Client struct {
-	key string
+	key        string
+	httpClient http.Client
 }
 
 func New(key string) *Client {
 	return &Client{
-		key: key,
+		key:        key,
+		httpClient: http.Client{Timeout: 10 * time.Second},
 	}
 }
 
-type WeatherResponse struct {
-	Coord struct {
-		Lon float64 `json:"lon"`
-		Lat float64 `json:"lat"`
-	} `json:"coord"`
-	Weather []struct {
-		Id          int    `json:"id"`
-		Main        string `json:"main"`
-		Description string `json:"description"`
-		Icon        string `json:"icon"`
-	} `json:"weather"`
-	Base string `json:"base"`
-	Main struct {
-		Temp      float64 `json:"temp"`
-		FeelsLike float64 `json:"feels_like"`
-		TempMin   float64 `json:"temp_min"`
-		TempMax   float64 `json:"temp_max"`
-		Pressure  int     `json:"pressure"`
-		Humidity  int     `json:"humidity"`
-		SeaLevel  int     `json:"sea_level"`
-		GrndLevel int     `json:"grnd_level"`
-	} `json:"main"`
-	Visibility int `json:"visibility"`
-	Wind       struct {
-		Speed float64 `json:"speed"`
-		Deg   int     `json:"deg"`
-		Gust  float64 `json:"gust"`
-	} `json:"wind"`
-	Clouds struct {
-		All int `json:"all"`
-	} `json:"clouds"`
-	Dt  int `json:"dt"`
-	Sys struct {
-		Type    int    `json:"type"`
-		Id      int    `json:"id"`
-		Country string `json:"country"`
-		Sunrise int    `json:"sunrise"`
-		Sunset  int    `json:"sunset"`
-	} `json:"sys"`
-	Timezone int    `json:"timezone"`
-	Id       int    `json:"id"`
-	Name     string `json:"name"`
-	Cod      int    `json:"cod"`
-}
-
 func (c *Client) Weather(lat, lon float64) (*WeatherResponse, error) {
-	url := "https://api.openweathermap.org/data/2.5/weather?lat=%f&lon=%f&appid=%s"
-	resp, err := http.Get(fmt.Sprintf(url, lat, lon, c.key))
+	endpoint := "https://api.openweathermap.org/data/2.5/forecast?cnt=1&units=metric&lang=ru&lat=%f&lon=%f&appid=%s"
+	resp, err := c.httpClient.Get(fmt.Sprintf(endpoint, lat, lon, c.key))
 	if err != nil {
 		return nil, fmt.Errorf("error getting weather: %w", err)
 	}
@@ -79,4 +38,28 @@ func (c *Client) Weather(lat, lon float64) (*WeatherResponse, error) {
 		return nil, fmt.Errorf("error parsing weather response: %w", err)
 	}
 	return &weatherResponse, nil
+}
+
+func (c *Client) CityRU(city string) (string, error) {
+	endpoint := "https://api.openweathermap.org/geo/1.0/direct?q=%s&limit=1&appid=%s"
+	resp, err := c.httpClient.Get(fmt.Sprintf(endpoint, url.QueryEscape(city), c.key))
+	if err != nil {
+		return "", fmt.Errorf("error getting city ru: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("error getting city ru: %s", resp.Status)
+	}
+
+	var cityResponses []CityResponse
+	err = json.NewDecoder(resp.Body).Decode(&cityResponses)
+	if err != nil {
+		return "", fmt.Errorf("error parsing city ru: %w", err)
+	}
+
+	if len(cityResponses) != 1 {
+		return "", fmt.Errorf("error parsing city ru: expected 1 response, got %d", len(cityResponses))
+	}
+	return cityResponses[0].LocalNames.Ru, nil
 }
